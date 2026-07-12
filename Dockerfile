@@ -23,11 +23,11 @@ COPY deploy/supervisord.conf /etc/supervisord.conf
 COPY deploy/entrypoint.sh    /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/rudolfs
 
-# Fixed internal Klaus configuration (auth + routing are handled by nginx).
-# KLAUS_SITE_NAME can be overridden at runtime.
+# Fixed internal Klaus configuration. Push authorization (unauthenticated_push
+# vs. Digest browser auth) is decided at runtime by entrypoint.sh, per the
+# chosen auth model. KLAUS_SITE_NAME can be overridden at runtime.
 ENV KLAUS_REPOS_ROOT=/repos \
     KLAUS_USE_SMARTHTTP=1 \
-    KLAUS_UNAUTHENTICATED_PUSH=1 \
     KLAUS_SITE_NAME=klaus-lfs
 
 # /repos : your git repositories   |   /data : LFS object storage (persist it!)

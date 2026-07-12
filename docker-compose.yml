@@ -6,10 +6,8 @@ name: klaus-lfs
 # One command:   docker compose up -d --build
 # Copy .env.example to .env and set RUDOLFS_KEY first.
 #
-# Already running plain Klaus from compose? Switching is minimal — see README:
-#   1) point `image:` at this image
-#   2) add the RUDOLFS_KEY env var
-#   3) add a volume for /data (so LFS objects survive restarts)
+# This example uses BASIC auth. For the HYBRID model (Digest for web+git,
+# Basic for LFS) uncomment the marked lines below and see README.
 
 services:
   klaus-lfs:
@@ -20,15 +18,20 @@ services:
     environment:
       # REQUIRED: openssl rand -hex 32
       RUDOLFS_KEY: "${RUDOLFS_KEY:?Set RUDOLFS_KEY in .env  (generate: openssl rand -hex 32)}"
-      # Optional overrides:
       KLAUS_SITE_NAME: "${SITE_NAME:-klaus-lfs}"
+      # --- Basic auth (default) ---
       KLAUS_USERNAME: "${KLAUS_USERNAME:-git}"
       KLAUS_PASSWORD: "${KLAUS_PASSWORD:-git}"
-      # Set to 1 if a proxy in front already authenticates requests:
       KLAUS_DISABLE_AUTH: "${KLAUS_DISABLE_AUTH:-0}"
+      # --- Hybrid auth (Digest for web+git, Basic for LFS): uncomment ---
+      # KLAUS_HTDIGEST_FILE: /htdigest
+      # KLAUS_LFS_HTPASSWD_FILE: /lfs.htpasswd
     volumes:
       - ${REPOS_DIR:-./repos}:/repos   # your git repositories
       - lfs-data:/data                 # LFS object storage (persisted)
+      # --- Hybrid auth: mount your credential files (read-only) ---
+      # - ./htdigest:/htdigest:ro       # existing Klaus htdigest (Digest, web+git)
+      # - ./lfs.htpasswd:/lfs.htpasswd:ro   # Basic users for LFS (match htdigest)
     restart: unless-stopped
 
 volumes:

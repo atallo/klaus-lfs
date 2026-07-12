@@ -16,10 +16,10 @@ a drop-in replacement:
 | `git clone` / `pull` / `push` (Smart HTTP) | Klaus |
 | LFS object download / upload (`…/info/lfs/…`) | [rudolfs](https://github.com/jasonwhite/rudolfs) |
 
-An `nginx` inside the container is the single entry point (port 80): it enforces
-one shared credential and routes each request to Klaus or rudolfs. `supervisord`
-keeps the three processes running. **Klaus itself is unmodified** — the LFS
-support is added purely by packaging.
+An `nginx` inside the container is the single entry point (port 8080): it applies
+authentication and routes each request to Klaus or rudolfs. `supervisord` keeps
+the three processes running. **Klaus itself is unmodified** — the LFS support is
+added purely by packaging.
 
 ---
 
@@ -119,6 +119,70 @@ See [`deploy/seed-lfs.sh`](deploy/seed-lfs.sh).
 
 ---
 
+## Authentication
+
+Three models, chosen from the environment.
+
+### Basic everywhere (default)
+
+One credential set for web, git and LFS. Both `git` and `git-lfs` speak Basic,
+so this is the simplest and uniform choice. Set `KLAUS_USERNAME` /
+`KLAUS_PASSWORD`. The password travels base64-encoded — put TLS in front for
+anything exposed.
+
+### Hybrid — Digest for web + git, Basic for LFS
+
+Keeps your existing multi-user **Digest** login (an `htdigest` file) for browsing
+and `git clone`/`push` — Klaus performs that itself, exactly as before. The
+**LFS endpoint uses Basic**, because the `git-lfs` client does not implement
+Digest ([git-lfs#4001](https://github.com/git-lfs/git-lfs/issues/4001)) — a
+client limitation, not a server choice.
+
+Enable it by setting `KLAUS_HTDIGEST_FILE` and mounting your credential files:
+
+```yaml
+services:
+  klaus:
+    image: ghcr.io/atallo/klaus-lfs:latest
+    restart: unless-stopped
+    # no 'command:' — the image runs Klaus + rudolfs + nginx itself
+    ports:
+      - "7777:8080"
+    environment:
+      RUDOLFS_KEY: "<openssl rand -hex 32>"
+      KLAUS_SITE_NAME: MisGITs
+      KLAUS_HTDIGEST_FILE: /htdigest           # <- switches to hybrid mode
+      KLAUS_LFS_HTPASSWD_FILE: /lfs.htpasswd    # Basic users for LFS
+    volumes:
+      - /volume1/docker/gitstack/repos:/repos
+      - /volume1/docker/gitstack/lfs:/data
+      - /volume1/docker/gitstack/htdigest:/htdigest:ro
+      - /volume1/docker/gitstack/lfs.htpasswd:/lfs.htpasswd:ro
+```
+
+Drop your old `KLAUS_REQUIRE_BROWSER_AUTH` / `KLAUS_USE_SMARTHTTP` env vars — the
+image sets what Klaus needs.
+
+**Credential matching (important).** `git-lfs` reuses the *same* git credentials
+the user typed for the clone. So every user who uses LFS must appear in **both**
+files with the **same username and password**:
+
+- `htdigest` (Digest, web + git) — your existing file, unchanged.
+- `lfs.htpasswd` (Basic, LFS) — maintain with `htpasswd`:
+  ```bash
+  htpasswd -B lfs.htpasswd <user>      # use the SAME password as in htdigest
+  ```
+
+Prefer not to keep per-user LFS credentials? Skip the file and set a single
+shared `KLAUS_LFS_USERNAME` / `KLAUS_LFS_PASSWORD` instead — then all LFS traffic
+uses that one credential.
+
+### None
+
+`KLAUS_DISABLE_AUTH=1` — when a reverse proxy in front already authenticates.
+
+---
+
 ## Configuration
 
 All via environment variables (see `.env.example`):
@@ -126,9 +190,12 @@ All via environment variables (see `.env.example`):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `RUDOLFS_KEY` | — (**required**) | 32-byte hex key encrypting LFS objects at rest (`openssl rand -hex 32`) |
-| `KLAUS_USERNAME` / `KLAUS_PASSWORD` | `git` / `git` | Basic-auth credentials (created at startup) |
 | `KLAUS_SITE_NAME` | `klaus-lfs` | Name in the web header |
-| `KLAUS_DISABLE_AUTH` | `0` | `1` to skip the built-in auth (when a proxy in front authenticates) |
+| `KLAUS_USERNAME` / `KLAUS_PASSWORD` | `git` / `git` | Basic-auth credentials (Basic mode) |
+| `KLAUS_HTDIGEST_FILE` | — | Path to a mounted htdigest file → enables **hybrid** mode |
+| `KLAUS_LFS_HTPASSWD_FILE` | — | Path to a mounted htpasswd for LFS Basic auth (hybrid) |
+| `KLAUS_LFS_USERNAME` / `KLAUS_LFS_PASSWORD` | falls back to `KLAUS_USERNAME`/`PASSWORD` | Single shared LFS credential (hybrid, if no htpasswd file) |
+| `KLAUS_DISABLE_AUTH` | `0` | `1` to skip auth (a proxy in front authenticates) |
 
 **Persist two paths:** `/repos` (your repositories) and `/data` (LFS objects —
 losing it loses the LFS content). **Keep `RUDOLFS_KEY` safe**: without it, stored
@@ -147,7 +214,7 @@ Pushing a version tag (`v*`) or publishing a release triggers
 the GitHub Container Registry:
 
 ```
-ghcr.io/atallo/klaus-lfs:<version>     e.g. ghcr.io/atallo/klaus-lfs:0.1.0
+ghcr.io/atallo/klaus-lfs:<version>     e.g. ghcr.io/atallo/klaus-lfs:0.2.0
 ghcr.io/atallo/klaus-lfs:latest
 ```
 
@@ -188,6 +255,9 @@ git clone http://git:git@localhost:8005/<repo>/              # LFS files materia
 - **LFS batch returns 200 but object download fails.** rudolfs built an object
   URL with the wrong host. Reach the stack on the same host:port you cloned from
   (the internal nginx forwards `Host`).
+- **Hybrid mode: web/git works but `git lfs` gets 401.** The LFS Basic file
+  (`lfs.htpasswd` or `KLAUS_LFS_*`) must contain the same username/password the
+  user has in the `htdigest` — `git-lfs` reuses the git credentials.
 
 ---
 
