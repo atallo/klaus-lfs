@@ -191,6 +191,7 @@ All via environment variables (see `.env.example`):
 | --- | --- | --- |
 | `RUDOLFS_KEY` | — (**required**) | 32-byte hex key encrypting LFS objects at rest (`openssl rand -hex 32`) |
 | `KLAUS_HTTP_PORT` | `8080` | Port nginx listens on inside the container; your port mapping must target it (set to `80` to keep an old `<host>:80` mapping) |
+| `KLAUS_EXTERNAL_SCHEME` | — | Set to `https` when a TLS proxy in front terminates HTTPS, so rudolfs builds `https://` LFS object URLs (otherwise uploads/downloads fail) |
 | `KLAUS_SITE_NAME` | `klaus-lfs` | Name in the web header |
 | `KLAUS_USERNAME` / `KLAUS_PASSWORD` | `git` / `git` | Basic-auth credentials (Basic mode) |
 | `KLAUS_HTDIGEST_FILE` | — | Path to a mounted htdigest file → enables **hybrid** mode |
@@ -259,6 +260,10 @@ git clone http://git:git@localhost:8005/<repo>/              # LFS files materia
 - **Hybrid mode: web/git works but `git lfs` gets 401.** The LFS Basic file
   (`lfs.htpasswd` or `KLAUS_LFS_*`) must contain the same username/password the
   user has in the `htdigest` — `git-lfs` reuses the git credentials.
+- **`git lfs push` fails with "Client error" and an `http://` object URL, but
+  you connect via `https://`.** A TLS proxy in front terminates HTTPS, so the
+  container sees plain HTTP and rudolfs builds `http://` URLs. Set
+  `KLAUS_EXTERNAL_SCHEME=https` and recreate the container.
 
 ---
 

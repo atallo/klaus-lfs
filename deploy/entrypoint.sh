@@ -82,6 +82,18 @@ fi
 NGINX_PORT="${KLAUS_HTTP_PORT:-8080}"
 sed -i "s/^\( *listen \)[0-9]\{1,\};/\1${NGINX_PORT};/" /etc/nginx/http.d/default.conf
 
+# External scheme reported to rudolfs via X-Forwarded-Proto, so the object URLs
+# it hands back to git-lfs use the right scheme. If a TLS proxy terminates HTTPS
+# in front of this container, set KLAUS_EXTERNAL_SCHEME=https (otherwise rudolfs
+# would build http:// URLs and uploads/downloads fail). Default: the local
+# scheme (correct for direct HTTP access).
+if [ -n "${KLAUS_EXTERNAL_SCHEME:-}" ]; then
+    echo "proxy_set_header X-Forwarded-Proto ${KLAUS_EXTERNAL_SCHEME};" > /etc/nginx/klaus-lfs-proto.conf
+    echo "[klaus-lfs] External scheme forced to ${KLAUS_EXTERNAL_SCHEME} (X-Forwarded-Proto)."
+else
+    echo 'proxy_set_header X-Forwarded-Proto $scheme;' > /etc/nginx/klaus-lfs-proto.conf
+fi
+
 # --- Start and supervise the three processes -----------------------------
 # A tiny POSIX loop instead of a process manager, so we don't depend on the
 # base image's Python (the Alpine 'supervisor' package can break there).
