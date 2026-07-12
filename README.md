@@ -17,9 +17,9 @@ a drop-in replacement:
 | LFS object download / upload (`…/info/lfs/…`) | [rudolfs](https://github.com/jasonwhite/rudolfs) |
 
 An `nginx` inside the container is the single entry point (port 8080): it applies
-authentication and routes each request to Klaus or rudolfs. `supervisord` keeps
-the three processes running. **Klaus itself is unmodified** — the LFS support is
-added purely by packaging.
+authentication and routes each request to Klaus or rudolfs. `entrypoint.sh`
+starts and supervises the three processes. **Klaus itself is unmodified** — the
+LFS support is added purely by packaging.
 
 ---
 
@@ -245,12 +245,12 @@ git clone http://git:git@localhost:8005/<repo>/              # LFS files materia
 
 ## Troubleshooting
 
-- **`docker compose logs` shows a process flapping.** `supervisord` runs three
-  programs — `rudolfs`, `klaus` (uwsgi) and `nginx`. The logs are prefixed per
-  program; the flapping one names the problem.
+- **Container keeps restarting.** `entrypoint.sh` runs `rudolfs`, `klaus`
+  (uwsgi) and `nginx`, and exits if any of them exits (so the restart policy
+  recovers it). The last lines before the exit name the failing process.
 - **rudolfs won't start.** `RUDOLFS_KEY` must be set (32-byte hex).
 - **uwsgi plugin error.** The base image loads the Python plugin via
-  `--plugin python3` in `deploy/supervisord.conf`; drop that flag if your base
+  `--plugin python3` in `deploy/entrypoint.sh`; drop that flag if your base
   names it differently.
 - **LFS batch returns 200 but object download fails.** rudolfs built an object
   URL with the wrong host. Reach the stack on the same host:port you cloned from
@@ -264,11 +264,10 @@ git clone http://git:git@localhost:8005/<repo>/              # LFS files materia
 ## Layout
 
 ```
-Dockerfile               bundles Klaus + rudolfs + nginx + supervisord
+Dockerfile               bundles Klaus + rudolfs + nginx
 docker-compose.yml       single-service example
 deploy/nginx.conf        in-container routing (localhost upstreams)
-deploy/supervisord.conf  runs the three processes
-deploy/entrypoint.sh     builds auth + validates env, then starts supervisord
+deploy/entrypoint.sh     sets up auth, then starts/supervises the 3 processes
 deploy/seed-lfs.sh       upload pre-existing LFS objects
 .env.example             configuration template
 repos/                   drop your git repositories here

@@ -3,8 +3,11 @@
 #
 #   * Klaus    — Git web viewer + Git Smart HTTP (clone / pull / push)
 #   * rudolfs  — Git LFS object server (the piece Klaus lacks)
-#   * nginx    — one entry point on port 80, shared auth, request routing
-#   * supervisord — runs the three processes inside the one container
+#   * nginx    — one entry point on port 8080, auth, request routing
+#
+# entrypoint.sh starts and supervises the three processes with a small POSIX
+# shell loop (no Python process manager, to stay independent of the base
+# image's Python).
 #
 # Drop-in usage: point your existing compose at this image, set RUDOLFS_KEY,
 # and give it a volume for /data (LFS objects). See README.md.
@@ -15,12 +18,11 @@ FROM jonashaag/klaus:latest
 # binary at /rudolfs, so it runs as-is on this Alpine base.
 COPY --from=jasonwhite0/rudolfs:latest /rudolfs /usr/local/bin/rudolfs
 
-# nginx (proxy) + supervisord (process manager) + htpasswd/openssl (runtime auth)
-RUN apk add --no-cache nginx supervisor apache2-utils openssl
+# nginx (proxy) + htpasswd/openssl (runtime auth setup)
+RUN apk add --no-cache nginx apache2-utils openssl
 
-COPY deploy/nginx.conf       /etc/nginx/http.d/default.conf
-COPY deploy/supervisord.conf /etc/supervisord.conf
-COPY deploy/entrypoint.sh    /usr/local/bin/entrypoint.sh
+COPY deploy/nginx.conf    /etc/nginx/http.d/default.conf
+COPY deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/rudolfs
 
 # Fixed internal Klaus configuration. Push authorization (unauthenticated_push
@@ -37,4 +39,3 @@ VOLUME ["/repos", "/data"]
 EXPOSE 8080
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]

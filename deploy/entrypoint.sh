@@ -14,7 +14,7 @@ if [ -z "${RUDOLFS_KEY:-}" ]; then
     exit 1
 fi
 
-mkdir -p /repos /data
+mkdir -p /repos /data /run/nginx
 
 # nginx pulls auth for the two route groups from these includes (always exist,
 # possibly empty). "klaus" = web UI + Git Smart HTTP; "lfs" = the LFS endpoint.
@@ -77,4 +77,35 @@ else
     echo "[klaus-lfs] Auth: BASIC everywhere."
 fi
 
-exec "$@"
+# --- Start and supervise the three processes -----------------------------
+# A tiny POSIX loop instead of a process manager, so we don't depend on the
+# base image's Python (the Alpine 'supervisor' package can break there).
+echo "[klaus-lfs] starting rudolfs, klaus (uwsgi) and nginx..."
+
+/usr/local/bin/rudolfs --port 8002 local --path /data &
+PID_RUDOLFS=$!
+
+uwsgi --master --plugin python3 --processes 4 \
+      --http-socket 127.0.0.1:8001 \
+      --module klaus.contrib.wsgi_autoreload &
+PID_KLAUS=$!
+
+nginx -g 'daemon off;' &
+PID_NGINX=$!
+
+shutdown() {
+    kill "$PID_RUDOLFS" "$PID_KLAUS" "$PID_NGINX" 2>/dev/null
+    exit 0
+}
+trap shutdown TERM INT
+
+# If any of the three exits, stop the container so the restart policy recovers.
+while kill -0 "$PID_RUDOLFS" 2>/dev/null \
+   && kill -0 "$PID_KLAUS"   2>/dev/null \
+   && kill -0 "$PID_NGINX"   2>/dev/null; do
+    sleep 5
+done
+
+echo "[klaus-lfs] a service exited; shutting down so the container restarts." >&2
+kill "$PID_RUDOLFS" "$PID_KLAUS" "$PID_NGINX" 2>/dev/null
+exit 1
