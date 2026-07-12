@@ -30,7 +30,8 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/rudolfs
 # chosen auth model. KLAUS_SITE_NAME can be overridden at runtime.
 ENV KLAUS_REPOS_ROOT=/repos \
     KLAUS_USE_SMARTHTTP=1 \
-    KLAUS_SITE_NAME=klaus-lfs
+    KLAUS_SITE_NAME=klaus-lfs \
+    KLAUS_HTTP_PORT=8080
 
 # /repos : your git repositories   |   /data : LFS object storage (persist it!)
 VOLUME ["/repos", "/data"]

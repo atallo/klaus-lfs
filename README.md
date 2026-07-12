@@ -190,6 +190,7 @@ All via environment variables (see `.env.example`):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `RUDOLFS_KEY` | — (**required**) | 32-byte hex key encrypting LFS objects at rest (`openssl rand -hex 32`) |
+| `KLAUS_HTTP_PORT` | `8080` | Port nginx listens on inside the container; your port mapping must target it (set to `80` to keep an old `<host>:80` mapping) |
 | `KLAUS_SITE_NAME` | `klaus-lfs` | Name in the web header |
 | `KLAUS_USERNAME` / `KLAUS_PASSWORD` | `git` / `git` | Basic-auth credentials (Basic mode) |
 | `KLAUS_HTDIGEST_FILE` | — | Path to a mounted htdigest file → enables **hybrid** mode |

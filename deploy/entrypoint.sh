@@ -77,10 +77,15 @@ else
     echo "[klaus-lfs] Auth: BASIC everywhere."
 fi
 
+# Front-door port (default 8080). Set KLAUS_HTTP_PORT to match your host port
+# mapping if you prefer, e.g. KLAUS_HTTP_PORT=80 to keep a "7777:80" mapping.
+NGINX_PORT="${KLAUS_HTTP_PORT:-8080}"
+sed -i "s/^\( *listen \)[0-9]\{1,\};/\1${NGINX_PORT};/" /etc/nginx/http.d/default.conf
+
 # --- Start and supervise the three processes -----------------------------
 # A tiny POSIX loop instead of a process manager, so we don't depend on the
 # base image's Python (the Alpine 'supervisor' package can break there).
-echo "[klaus-lfs] starting rudolfs, klaus (uwsgi) and nginx..."
+echo "[klaus-lfs] starting rudolfs, klaus (uwsgi) and nginx on :${NGINX_PORT}..."
 
 /usr/local/bin/rudolfs --port 8002 local --path /data &
 PID_RUDOLFS=$!
