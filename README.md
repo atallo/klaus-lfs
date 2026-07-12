@@ -80,7 +80,8 @@ git clone --bare https://example.com/anaco.git repos/anaco.git
 git --git-dir=repos/anaco.git update-server-info
 ```
 
-It appears at `http://localhost:8005/anaco.git/` and can be cloned:
+It appears at `http://localhost:8005/anaco/` and can be cloned via either form
+(`/anaco` or `/anaco.git` — nginx strips the `.git` before Klaus):
 
 ```bash
 git clone http://git:git@localhost:8005/anaco.git/
