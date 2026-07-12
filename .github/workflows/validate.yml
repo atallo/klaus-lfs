@@ -1,0 +1,27 @@
+# Lightweight CI: validate the compose stack (no image is built — this repo is
+# pure composition of upstream images).
+
+name: Validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compose:
+    name: Validate docker-compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Prepare a dummy env
+        run: cp .env.example .env
+
+      - name: Validate compose file
+        env:
+          RUDOLFS_KEY: ci-dummy-key-not-used-for-anything
+        run: |
+          docker compose config -q
+          echo "docker-compose.yml is valid."

@@ -1,0 +1,4 @@
+# Local runtime configuration and data
+/.env
+/repos/*
+!/repos/.gitkeep
