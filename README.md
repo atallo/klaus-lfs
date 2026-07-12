@@ -34,8 +34,7 @@ is: **point at this image, add a key, add a volume for LFS objects.**
 -    image: jonashaag/klaus:latest
 +    image: ghcr.io/atallo/klaus-lfs:latest
      ports:
--      - "8005:8080"
-+      - "8005:80"           # the bundled nginx listens on 80
+       - "8005:8080"         # unchanged — the internal nginx also listens on 8080
      environment:
 +      RUDOLFS_KEY: "<openssl rand -hex 32>"   # required
      volumes:

@@ -32,7 +32,9 @@ ENV KLAUS_REPOS_ROOT=/repos \
 
 # /repos : your git repositories   |   /data : LFS object storage (persist it!)
 VOLUME ["/repos", "/data"]
-EXPOSE 80
+# nginx front door — same port plain Klaus listened on, so existing port
+# mappings keep working unchanged.
+EXPOSE 8080
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
