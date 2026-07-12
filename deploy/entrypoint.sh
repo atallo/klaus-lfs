@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runtime setup for the klaus-lfs container, then hand off to supervisord.
+# Runtime setup for the klaus-lfs container, then start the three processes.
 #
 # Auth model is chosen from the environment:
 #   * KLAUS_HTDIGEST_FILE set  -> DIGEST for web+git (handled by Klaus itself,
