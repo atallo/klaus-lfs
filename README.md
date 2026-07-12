@@ -1,15 +1,14 @@
 # klaus-lfs
 
-A **Git web viewer with Git LFS support**, ready to run with a single
-`docker compose up`.
+A **Git web viewer with Git LFS support**, packaged as a **single container**.
 
 [Klaus](https://github.com/jonashaag/klaus) is a lovely "just works" Git web
 viewer and Smart-HTTP server, but it has **no Git LFS support**: any repository
 that tracks files with LFS fails to clone, because the
 `…/info/lfs/objects/batch` endpoint does not exist.
 
-`klaus-lfs` fills that gap **without modifying Klaus**. It composes three
-existing images behind one HTTP endpoint:
+`klaus-lfs` bundles Klaus with the missing pieces inside one image, so it stays
+a drop-in replacement:
 
 | Request | Handled by |
 | --- | --- |
@@ -17,14 +16,47 @@ existing images behind one HTTP endpoint:
 | `git clone` / `pull` / `push` (Smart HTTP) | Klaus |
 | LFS object download / upload (`…/info/lfs/…`) | [rudolfs](https://github.com/jasonwhite/rudolfs) |
 
-nginx sits in front, enforces one shared credential, and routes each request to
-the right service. To the `git` client it all looks like a single server on a
-single URL. **There is no application code in this repo** — only a
-`docker-compose.yml`, an `nginx.conf` and a few config files.
+An `nginx` inside the container is the single entry point (port 80): it enforces
+one shared credential and routes each request to Klaus or rudolfs. `supervisord`
+keeps the three processes running. **Klaus itself is unmodified** — the LFS
+support is added purely by packaging.
 
 ---
 
-## Quick start
+## Already running plain Klaus from compose? Switch in three lines
+
+`klaus-lfs` is meant to slot into an existing Klaus compose service. The change
+is: **point at this image, add a key, add a volume for LFS objects.**
+
+```diff
+ services:
+   klaus:
+-    image: jonashaag/klaus:latest
++    image: ghcr.io/atallo/klaus-lfs:latest
+     ports:
+-      - "8005:8080"
++      - "8005:80"           # the bundled nginx listens on 80
+     environment:
++      RUDOLFS_KEY: "<openssl rand -hex 32>"   # required
+     volumes:
+       - ./repos:/repos
++      - lfs-data:/data      # persist LFS objects
++
++volumes:
++  lfs-data:
+```
+
+That's it — LFS-tracked repos now clone. Optional env vars: `KLAUS_PASSWORD`
+(default `git`), `KLAUS_SITE_NAME`, and `KLAUS_DISABLE_AUTH=1` if a proxy in
+front already authenticates.
+
+> The published image is built by CI from this repo (see below). Until the first
+> build runs you can build it yourself: `docker build -t klaus-lfs:latest .` and
+> use `image: klaus-lfs:latest`.
+
+---
+
+## Quick start (from scratch)
 
 ```bash
 git clone https://github.com/atallo/klaus-lfs.git
@@ -34,7 +66,7 @@ cp .env.example .env
 # set a key inside .env:
 #   RUDOLFS_KEY=$(openssl rand -hex 32)
 
-docker compose up -d
+docker compose up -d --build
 ```
 
 Open `http://localhost:8005/` — default credentials **git** / **git**.
@@ -88,21 +120,41 @@ See [`deploy/seed-lfs.sh`](deploy/seed-lfs.sh).
 
 ---
 
-## Security notes
+## Configuration
 
-- **Change the default credentials.** Edit `deploy/htpasswd`:
-  ```bash
-  htpasswd -B deploy/htpasswd <user>              # if you have apache2-utils
-  # or, portably:
-  printf '%s:%s\n' <user> "$(openssl passwd -apr1 <password>)" > deploy/htpasswd
-  ```
-  nginx enforces this for the web UI, git, **and** LFS.
-- **Keep `RUDOLFS_KEY` safe.** Objects are encrypted at rest; losing the key
-  makes them unrecoverable.
-- **TLS.** This stack serves plain HTTP so LFS object URLs stay consistent out
-  of the box. For real deployments, terminate TLS in a proxy in front (or in
-  this nginx) and expose HTTPS, forwarding the public scheme/host via the
-  `Host` / `X-Forwarded-Proto` headers already set in `deploy/nginx.conf`.
+All via environment variables (see `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RUDOLFS_KEY` | — (**required**) | 32-byte hex key encrypting LFS objects at rest (`openssl rand -hex 32`) |
+| `KLAUS_USERNAME` / `KLAUS_PASSWORD` | `git` / `git` | Basic-auth credentials (created at startup) |
+| `KLAUS_SITE_NAME` | `klaus-lfs` | Name in the web header |
+| `KLAUS_DISABLE_AUTH` | `0` | `1` to skip the built-in auth (when a proxy in front authenticates) |
+
+**Persist two paths:** `/repos` (your repositories) and `/data` (LFS objects —
+losing it loses the LFS content). **Keep `RUDOLFS_KEY` safe**: without it, stored
+objects can't be decrypted.
+
+**TLS:** the container serves plain HTTP so LFS object URLs stay consistent. For
+real deployments, terminate TLS in a proxy in front and forward `Host` /
+`X-Forwarded-Proto` (already honored by the internal nginx).
+
+---
+
+## Continuous builds
+
+Pushing a version tag (`v*`) or publishing a release triggers
+`.github/workflows/docker-push.yml`, which builds this image and publishes it to
+the GitHub Container Registry:
+
+```
+ghcr.io/atallo/klaus-lfs:<version>     e.g. ghcr.io/atallo/klaus-lfs:0.1.0
+ghcr.io/atallo/klaus-lfs:latest
+```
+
+(GitHub disables Actions on brand-new repositories until you enable them once in
+the **Actions** tab. GHCR packages start private — make the package public if you
+want to `docker pull` without logging in.)
 
 ---
 
@@ -127,25 +179,28 @@ git clone http://git:git@localhost:8005/<repo>/              # LFS files materia
 
 ## Troubleshooting
 
-- **`klaus` container exits / uwsgi plugin error.** The alpine image loads the
-  Python plugin via `--plugin python3`. If your image names it differently,
-  drop that flag in `docker-compose.yml`, or swap the command for Klaus' own
-  server: `klaus --host 0.0.0.0 --port 8080 --smarthttp /repos/*/`.
+- **`docker compose logs` shows a process flapping.** `supervisord` runs three
+  programs — `rudolfs`, `klaus` (uwsgi) and `nginx`. The logs are prefixed per
+  program; the flapping one names the problem.
+- **rudolfs won't start.** `RUDOLFS_KEY` must be set (32-byte hex).
+- **uwsgi plugin error.** The base image loads the Python plugin via
+  `--plugin python3` in `deploy/supervisord.conf`; drop that flag if your base
+  names it differently.
 - **LFS batch returns 200 but object download fails.** rudolfs built an object
-  URL with the wrong host. Confirm nginx forwards `Host $http_host` (it does)
-  and that you reach the stack on the same host:port you cloned from.
-- **`push` rejected.** Auth is done by nginx; make sure the git remote URL
-  includes valid credentials present in `deploy/htpasswd`.
+  URL with the wrong host. Reach the stack on the same host:port you cloned from
+  (the internal nginx forwards `Host`).
 
 ---
 
 ## Layout
 
 ```
-docker-compose.yml     the whole stack (klaus + rudolfs + nginx)
-deploy/nginx.conf      routing + shared Basic auth
-deploy/htpasswd        credentials (change before exposing!)
-deploy/seed-lfs.sh     upload pre-existing LFS objects
-.env.example           configuration template
-repos/                 drop your git repositories here
+Dockerfile               bundles Klaus + rudolfs + nginx + supervisord
+docker-compose.yml       single-service example
+deploy/nginx.conf        in-container routing (localhost upstreams)
+deploy/supervisord.conf  runs the three processes
+deploy/entrypoint.sh     builds auth + validates env, then starts supervisord
+deploy/seed-lfs.sh       upload pre-existing LFS objects
+.env.example             configuration template
+repos/                   drop your git repositories here
 ```
